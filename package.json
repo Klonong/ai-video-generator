@@ -1,0 +1,11 @@
+{
+  "name": "videoai",
+  "private": true,
+  "scripts": {
+    "postinstall": "npm install --prefix apps/web",
+    "dev": "npm run dev --prefix apps/web",
+    "build": "npm run build --prefix apps/web",
+    "start": "npm run start --prefix apps/web",
+    "test": "npm test --prefix apps/web"
+  }
+}

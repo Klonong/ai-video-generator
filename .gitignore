@@ -1,0 +1,12 @@
+node_modules/
+.next/
+.env
+.env.local
+out/
+services/voice/rtvc/
+services/voice/.uv/
+services/voice/models/
+# Rekaman suara orang adalah data pribadi
+services/voice/voices/*
+!services/voice/voices/contoh-*.json
+data/

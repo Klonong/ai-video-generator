@@ -1,0 +1,224 @@
+{
+  "title": "The Last Passenger",
+  "language": "en",
+  "mode": "VECTOR",
+  "catalogVersion": "1.0.0",
+  "cast": [
+    {
+      "castId": "damar",
+      "name": "Damar",
+      "characterId": "man_driver",
+      "variant": "moustache_green"
+    },
+    {
+      "castId": "sosok",
+      "name": "Sosok",
+      "characterId": "woman_ghost",
+      "variant": "white_dress"
+    }
+  ],
+  "caption": {
+    "size": 74,
+    "active": "#e0523f",
+    "bottom": 330,
+    "outline": true,
+    "uppercase": false
+  },
+  "scenes": [
+    {
+      "id": "scene_12",
+      "title": "Hook",
+      "narration": "Never stop your car for this woman.",
+      "shots": [
+        {
+          "id": "shot_11",
+          "cue": "Never stop",
+          "background": "village_road_night",
+          "camera": "SLOW_ZOOM_IN",
+          "props": [],
+          "characters": [
+            {
+              "castId": "sosok",
+              "action": "WAVE",
+              "expression": "blank",
+              "position": "back",
+              "facing": "left"
+            }
+          ]
+        }
+      ],
+      "voice": "NONE"
+    },
+    {
+      "id": "scene_14",
+      "title": "Awal",
+      "narration": "That night, Damar drove home on a village road that should have been empty.",
+      "shots": [
+        {
+          "id": "shot_13",
+          "cue": "That night",
+          "background": "village_road_night",
+          "camera": "PAN_RIGHT",
+          "props": [
+            "old_car"
+          ],
+          "characters": [
+            {
+              "castId": "damar",
+              "action": "DRIVE",
+              "expression": "neutral",
+              "position": "left",
+              "facing": "right"
+            }
+          ]
+        }
+      ],
+      "voice": "NONE"
+    },
+    {
+      "id": "scene_17",
+      "title": "Penemuan",
+      "narration": "Someone was standing beside the bamboo grove. She did not move, and she did not blink.",
+      "shots": [
+        {
+          "id": "shot_15",
+          "cue": "Someone was",
+          "background": "roadside_bamboo_night",
+          "camera": "HOLD",
+          "props": [],
+          "characters": [
+            {
+              "castId": "sosok",
+              "action": "IDLE",
+              "expression": "blank",
+              "position": "back",
+              "facing": "left"
+            }
+          ]
+        },
+        {
+          "id": "shot_16",
+          "cue": "She did not move",
+          "background": "roadside_bamboo_night",
+          "camera": "SLOW_ZOOM_IN",
+          "props": [],
+          "characters": [
+            {
+              "castId": "sosok",
+              "action": "IDLE",
+              "expression": "blank",
+              "position": "center",
+              "facing": "left"
+            }
+          ]
+        }
+      ],
+      "voice": "NONE"
+    },
+    {
+      "id": "scene_19",
+      "title": "Mendekat",
+      "narration": "Damar pressed the gas. His hands were cold on the wheel.",
+      "shots": [
+        {
+          "id": "shot_18",
+          "cue": "Damar pressed",
+          "background": "car_interior_night",
+          "camera": "SLOW_ZOOM_IN",
+          "props": [],
+          "characters": [
+            {
+              "castId": "damar",
+              "action": "DRIVE",
+              "expression": "scared",
+              "position": "left",
+              "facing": "right"
+            }
+          ]
+        }
+      ],
+      "voice": "NONE"
+    },
+    {
+      "id": "scene_1b",
+      "title": "Tegang",
+      "narration": "Then he heard breathing, right behind his seat.",
+      "shots": [
+        {
+          "id": "shot_1a",
+          "cue": "Then he",
+          "background": "car_interior_night",
+          "camera": "HOLD",
+          "props": [],
+          "characters": [
+            {
+              "castId": "damar",
+              "action": "LOOK_BACK",
+              "expression": "scared",
+              "position": "left",
+              "facing": "left"
+            }
+          ]
+        }
+      ],
+      "voice": "NONE"
+    },
+    {
+      "id": "scene_1d",
+      "title": "Terungkap",
+      "narration": "Sir, you already passed my house.",
+      "shots": [
+        {
+          "id": "shot_1c",
+          "cue": "Sir",
+          "background": "car_interior_night",
+          "camera": "SHAKE",
+          "props": [],
+          "characters": [
+            {
+              "castId": "damar",
+              "action": "IDLE",
+              "expression": "scared",
+              "position": "left",
+              "facing": "right"
+            },
+            {
+              "castId": "sosok",
+              "action": "IDLE",
+              "expression": "angry",
+              "position": "back",
+              "facing": "left"
+            }
+          ]
+        }
+      ],
+      "voice": "NONE"
+    },
+    {
+      "id": "scene_1g",
+      "title": "Penutup",
+      "narration": "They found the car the next morning. The engine was still running.",
+      "shots": [
+        {
+          "id": "shot_1e",
+          "cue": "They found",
+          "background": "village_road_night",
+          "camera": "HOLD",
+          "props": [
+            "old_car"
+          ],
+          "characters": []
+        },
+        {
+          "id": "shot_1f",
+          "cue": "The engine",
+          "background": "village_road_night",
+          "camera": "FADE_OUT",
+          "props": [],
+          "characters": []
+        }
+      ],
+      "voice": "NONE"
+    }
+  ]
+}
