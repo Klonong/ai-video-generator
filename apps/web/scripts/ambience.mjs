@@ -3,9 +3,13 @@
 const RATE = 48000;
 
 /** `voices[i]` = { rate, samples } untuk scene i, atau undefined. Mengembalikan dua kanal float 48 kHz. */
-export function synthesize(spec, timings, durationMs, voices = []) {
+export function synthesize(spec, timings, durationMs, voices = [], customMusic) {
   const n = Math.ceil((durationMs / 1000) * RATE);
   const out = [new Float32Array(n), new Float32Array(n)];
+  if (spec.mix?.muted) return out;
+  const music = spec.mix?.music ?? "night_ambience";
+  const musicGain = (spec.mix?.musicVolume ?? 32) / 32;
+  const sfxGain = (spec.mix?.sfxVolume ?? 55) / 55;
   const shots = spec.scenes.flatMap((s, i) => s.shots.map((x, k) => ({ ...x, ...timings[i].shots[k] })));
   const hits = shots.filter((x) => x.camera === "SHAKE").map((x) => x.startMs / 1000);
   const total = n / RATE;
@@ -47,13 +51,16 @@ export function synthesize(spec, timings, durationMs, voices = []) {
       if (d < 0 && d > -0.5) hit += noise() * 0.05 * (1 + d / 0.5) ** 2;
     }
     const fade = Math.min(1, t / 0.15, (total - t) / 1.2);
-    const mid = drone + motor + hit;
-    out[0][i] = (mid + windL * 1.1 * gust * outside + chirp(1.7, 4300, 0) * 0.02 * outside) * fade;
-    out[1][i] = (mid + windR * 1.1 * gust * outside + chirp(1.3, 4750, 0.4) * 0.02 * outside) * fade;
+    const nature = music === "low_drone" ? 0 : sfxGain;
+    const bed = customMusic?.samples.length ? customMusic.samples[i % customMusic.samples.length] * 0.3 : music === "none" ? 0 : drone;
+    const mid = bed * musicGain + (motor + hit) * sfxGain;
+    out[0][i] = (mid + nature * (windL * 1.1 * gust * outside + chirp(1.7, 4300, 0) * 0.02 * outside)) * fade;
+    out[1][i] = (mid + nature * (windR * 1.1 * gust * outside + chirp(1.3, 4750, 0.4) * 0.02 * outside)) * fade;
   }
 
   // Latar turun di bawah narasi, lalu suara ditambahkan di tengah
-  const bed = 2.6, duck = 0.38;
+  const bed = 2.6, duck = spec.mix?.duck === false ? 1 : 0.38;
+  const voiceGain = 0.85 * (spec.mix?.voiceVolume ?? 100) / 100;
   const voice = new Float32Array(n), talk = new Float32Array(n);
   voices.forEach((v, i) => {
     if (!v) return;
@@ -69,7 +76,7 @@ export function synthesize(spec, timings, durationMs, voices = []) {
   for (let i = 0; i < n; i++) {
     env += (talk[i] - env) * (talk[i] > env ? 1 / (0.06 * RATE) : 1 / (0.35 * RATE));
     const g = bed * (1 - (1 - duck) * env);
-    for (const c of [0, 1]) out[c][i] = Math.tanh(out[c][i] * g + voice[i] * 0.85);
+    for (const c of [0, 1]) out[c][i] = Math.tanh(out[c][i] * g + voice[i] * voiceGain);
   }
   return out;
 }

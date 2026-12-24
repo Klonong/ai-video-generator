@@ -72,7 +72,7 @@ export type Scene = {
   shots: Shot[];
   voice: VoiceState;
   /** Hasil TTS: durasi dan [mulai, selesai] tiap kata tampilan, relatif terhadap awal scene. */
-  audio?: { durationMs: number; words: [number, number][] };
+  audio?: { durationMs: number; words: [number, number][]; assetId?: string; url?: string; objectKey?: string };
   missing?: { requested: string; suggestion: PropId };
 };
 

@@ -16,7 +16,7 @@ import { clock, seconds, type SceneTiming } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
 export default function StoryboardPage() {
-  const { project: p, timeline, update } = useProject();
+  const { project: p, timeline, update, save } = useProject();
   const router = useRouter();
   const [selected, setSelected] = useState<string | undefined>(p.scenes[0]?.shots[0]?.id);
   const scene = p.scenes.find((s) => s.shots.some((x) => x.id === selected));
@@ -34,7 +34,7 @@ export default function StoryboardPage() {
         <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
           <div><h1 className="text-3xl font-semibold tracking-tight">Storyboard</h1><p className="mt-1 text-muted-foreground tabular-nums">{p.scenes.length} scene, {p.scenes.reduce((n, s) => n + s.shots.length, 0)} shot, sekitar {clock(timeline.durationMs)}</p></div>
           <div className="grid gap-1 sm:justify-items-end">
-            <Button className="h-11 px-5" disabled={!!blocker} aria-describedby="blocker" onClick={() => { update({ storyboardApproved: true, status: p.status === "SCRIPT_REVIEW" ? "ASSET_GENERATION" : p.status }); router.push(`/projects/${p.id}/editor`); }}>{p.storyboardApproved ? "Lanjut ke editor" : "Setujui storyboard"}</Button>
+            <Button className="h-11 px-5" disabled={!!blocker} aria-describedby="blocker" onClick={async () => { if (!p.storyboardApproved) update({ storyboardApproved: true }); if (await save()) router.push(`/projects/${p.id}/editor`); }}>{p.storyboardApproved ? "Lanjut ke editor" : "Setujui storyboard"}</Button>
             <p id="blocker" className="text-sm text-destructive empty:hidden">{blocker}</p>
           </div>
         </div>

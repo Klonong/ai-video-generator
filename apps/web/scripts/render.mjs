@@ -7,21 +7,22 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
-import { buildTimeline, FPS, HARD_LIMIT_MS } from "../lib/timeline.ts";
+import { buildTimeline, FPS, HARD_LIMIT_MS, toFrame } from "../lib/timeline.ts";
 import { decodeWav, encodeWav, synthesize } from "./ambience.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { voice: { type: "string" } } });
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { voice: { type: "string" }, "output-dir": { type: "string" } } });
 const specPath = positionals[0];
 if (!specPath) throw new Error("Pakai: npm run render -- specs/nama.json");
 const spec = JSON.parse(readFileSync(specPath, "utf8"));
 const slug = path.basename(specPath, ".json");
+const outputDir = values["output-dir"] ? path.resolve(values["output-dir"]) : path.join(root, "out");
 
 // FFmpeg bawaan Remotion, jadi tidak perlu dipasang terpisah
 const { dir: ffDir } = createRequire(import.meta.url)(`@remotion/compositor-${{ win32: "win32-x64-msvc", darwin: `darwin-${process.arch}`, linux: `linux-${process.arch}-gnu` }[process.platform]}`);
 const exe = (name) => path.join(ffDir, process.platform === "win32" ? `${name}.exe` : name);
 
-const voices = values.voice ? speak(path.resolve(values.voice)) : [];
+const voices = values.voice ? speak(path.resolve(values.voice)) : (spec.voiceFiles ?? []).map((file) => file ? decodeWav(readFileSync(file)) : undefined);
 
 /** Mengisi scene.audio. Hasil disimpan menurut teks dan rekaman, jadi hanya scene yang berubah yang dibuat ulang. */
 function speak(profile) {
@@ -47,17 +48,22 @@ function speak(profile) {
 /** Loudness terintegrasi (LUFS) dan true peak (dBTP). */
 function loudness(file) {
   const { stderr } = spawnSync(exe("ffmpeg"), ["-hide_banner", "-i", file, "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"], { cwd: ffDir, encoding: "utf8" });
-  const m = JSON.parse(stderr.match(/\{[^{}]*"input_i"[^{}]*\}/)[0]);
-  return { i: Number(m.input_i), tp: Number(m.input_tp) };
+  const block = stderr?.match(/\{[^{}]*"input_i"[^{}]*\}/)?.[0];
+  if (!block) throw new Error("FFmpeg tidak mengembalikan metrik loudness.");
+  const metrics = JSON.parse(block);
+  const db = (value) => value === "-inf" ? -Infinity : Number(value);
+  return { i: db(metrics.input_i), tp: db(metrics.input_tp) };
 }
 
 const { timings, durationMs, durationInFrames } = buildTimeline(spec.scenes);
 const cueErrors = timings.flatMap((t, i) => (t.cueError ? [`scene ${i + 1}: ${t.cueError}`] : []));
 if (cueErrors.length) throw new Error(cueErrors.join("\n"));
 if (spec.scenes.some((s) => !s.shots.length || s.missing)) throw new Error("Ada scene tanpa shot atau dengan MISSING_ASSET");
+if (timings.some((t) => t.shots.some((shot) => toFrame(shot.endMs) <= toFrame(shot.startMs)))) throw new Error("Ada shot dengan durasi kurang dari satu frame.");
 if (durationMs > HARD_LIMIT_MS) throw new Error(`Durasi ${durationMs} ms melewati batas ${HARD_LIMIT_MS} ms`);
+if (typeof spec.durationMs === "number" && spec.durationMs !== durationMs) throw new Error("Durasi snapshot berbeda dari hasil komposisi.");
 
-const publicDir = path.join(root, "out", "public");
+const publicDir = path.join(outputDir, "public");
 mkdirSync(publicDir, { recursive: true });
 // Karakter AI: salin gambarnya ke folder publik bundel. Pola ketat mencegah spec menunjuk file lain.
 for (const m of spec.cast) for (const [k, url] of Object.entries(m.ai?.images ?? {})) {
@@ -67,11 +73,19 @@ for (const m of spec.cast) for (const [k, url] of Object.entries(m.ai?.images ??
   m.ai.images[k] = `/public/${hit[1]}-${hit[2]}`;
 }
 const wavPath = path.join(publicDir, `${slug}.wav`);
-const mix = synthesize(spec, timings, durationMs, voices);
+let music;
+if (spec.musicFile && !spec.mix?.muted && spec.mix?.musicVolume !== 0) {
+  const musicPath = path.join(outputDir, `${slug}-music.wav`);
+  execFileSync(exe("ffmpeg"), ["-nostdin", "-v", "error", "-y", "-i", spec.musicFile, "-t", String(durationMs / 1000), "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", musicPath], { cwd: ffDir, timeout: 30_000 });
+  music = decodeWav(readFileSync(musicPath));
+}
+const mix = synthesize(spec, timings, durationMs, voices, music);
 writeFileSync(wavPath, encodeWav(mix, 0.7));
 const before = loudness(wavPath);
 // Menuju -16 LUFS tanpa membuat true peak melewati -1,5 dBTP (sisakan ruang untuk AAC)
-writeFileSync(wavPath, encodeWav(mix, 0.7 * 10 ** (Math.min(-16 - before.i, -1.5 - before.tp) / 20)));
+if (Number.isFinite(before.i) && Number.isFinite(before.tp)) {
+  writeFileSync(wavPath, encodeWav(mix, 0.7 * 10 ** (Math.min(-16 - before.i, -1.5 - before.tp) / 20)));
+}
 
 console.log("Membundel komposisi");
 const serveUrl = await bundle({
@@ -79,9 +93,9 @@ const serveUrl = await bundle({
   publicDir,
   webpackOverride: (c) => ({ ...c, resolve: { ...c.resolve, alias: { ...c.resolve?.alias, "@": root } } }),
 });
-const inputProps = { scenes: spec.scenes, cast: spec.cast, caption: spec.caption, audio: `${slug}.wav` };
+const inputProps = { scenes: spec.scenes, cast: spec.cast, ...(spec.caption ? { caption: spec.caption } : {}), audio: `${slug}.wav` };
 const composition = await selectComposition({ serveUrl, id: "Story", inputProps });
-const outputLocation = path.join(root, "out", `${slug}.mp4`);
+const outputLocation = path.join(outputDir, `${slug}.mp4`);
 let shown = -1;
 await renderMedia({
   composition, serveUrl, inputProps, outputLocation,
@@ -95,6 +109,7 @@ const probe = JSON.parse(execFileSync(exe("ffprobe"), ["-v", "error", "-show_str
 const v = probe.streams.find((s) => s.codec_type === "video"), a = probe.streams.find((s) => s.codec_type === "audio");
 const drift = Math.abs(Number(v?.duration) * 1000 - (durationInFrames * 1000) / FPS);
 const level = loudness(outputLocation);
+const measuredDurationMs = Math.round(Number(v?.duration) * 1000);
 const checks = {
   "1080x1920": v?.width === 1080 && v?.height === 1920,
   "H.264 yuv420p": v?.codec_name === "h264" && v?.pix_fmt === "yuv420p",
@@ -105,4 +120,9 @@ const checks = {
 };
 for (const [name, ok] of Object.entries(checks)) console.log(`${ok ? "lolos" : "GAGAL"}  ${name}`);
 console.log(`${outputLocation}\n${Number(v?.duration).toFixed(2)} dtk, ${(statSync(outputLocation).size / 1e6).toFixed(1)} MB, ${level.i} LUFS, ${level.tp} dBTP`);
-if (Object.values(checks).includes(false)) process.exitCode = 1;
+if (Object.values(checks).includes(false)) {
+  process.exitCode = 1;
+} else if (values["output-dir"]) {
+  execFileSync(exe("ffmpeg"), ["-nostdin", "-v", "error", "-y", "-ss", "0.5", "-i", outputLocation, "-frames:v", "1", "-vf", "scale=360:-2", "-update", "1", path.join(outputDir, `${slug}.jpg`)], { cwd: ffDir });
+  writeFileSync(path.join(outputDir, `${slug}.qc.json`), JSON.stringify({ durationMs: measuredDurationMs, driftMs: drift, width: v.width, height: v.height, fps: FPS, audioSampleRate: Number(a.sample_rate), integratedLufs: level.i, truePeakDbtp: level.tp, checks }));
+}

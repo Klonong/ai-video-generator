@@ -3,8 +3,8 @@ import type { ActionId, BackgroundId, CameraId, CastMember, ExpressionId, Facing
 import type { CaptionStyle } from "@/components/video/story-video";
 
 export type ProjectStatus = "DRAFT" | "SCRIPT_REVIEW" | "ASSET_GENERATION" | "EDITING" | "RENDERING" | "COMPLETED";
-export type RenderState = "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED_RETRYABLE" | "CANCELLED";
-export const RENDER_STAGES = ["Snapshot timeline", "Render frame", "Gabung audio", "Pemeriksaan ffprobe", "Unggah ke R2"] as const;
+export type RenderState = "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED_RETRYABLE" | "FAILED_FINAL" | "CANCEL_REQUESTED" | "UNKNOWN" | "CANCELLED";
+export const RENDER_STAGES = ["Snapshot timeline", "Siapkan media", "Render frame", "Pemeriksaan media", "Simpan video"] as const;
 export type Render = {
   id: string;
   revision: number;
@@ -12,10 +12,13 @@ export type Render = {
   stage: number; // indeks RENDER_STAGES yang sedang berjalan
   createdAt: string;
   durationMs: number;
+  jobId?: string;
+  progress?: number;
+  downloadUrl?: string;
   sizeMb?: number;
   error?: { code: string; message: string };
 };
-export type Mix = { music: string; musicVolume: number; sfxVolume: number; voiceVolume: number; duck: boolean; muted: boolean };
+export type Mix = { music: string; musicVolume: number; sfxVolume: number; voiceVolume: number; duck: boolean; muted: boolean; musicAssetId?: string; musicObjectKey?: string };
 export type Project = {
   id: string;
   title: string;
@@ -37,6 +40,16 @@ export type Project = {
   renders: Render[];
   mix: Mix;
   caption?: CaptionStyle;
+  version?: number;
+  jobs?: StudioJob[];
+};
+
+export type StudioJob = {
+  id: string;
+  stage: "GENERATE_SCRIPT" | "GENERATE_VOICE" | "RENDER" | "CLEANUP";
+  status: RenderState;
+  progress: number;
+  error?: { code: string; message: string };
 };
 
 export const STATUS_LABEL: Record<ProjectStatus, string> = {

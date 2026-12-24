@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { StoreProvider } from "@/lib/store";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -18,7 +17,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="id" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
       <body className="min-h-dvh antialiased">
         <TooltipProvider>
-          <StoreProvider>{children}</StoreProvider>
+          {children}
         </TooltipProvider>
         <Toaster theme="dark" position="bottom-center" />
       </body>

@@ -1,6 +1,5 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { VoiceTag } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
@@ -10,19 +9,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { newId } from "@/lib/mock";
-import { sampleScenes, useProject } from "@/lib/store";
+import { useProject } from "@/lib/store";
 import { clock, HARD_LIMIT_MS, seconds } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
 export default function ScriptPage() {
-  const { project: p, timeline, update, updateScene } = useProject();
+  const { project: p, timeline, update, updateScene, generateScript, jobAction, save } = useProject();
   const router = useRouter();
-  const [generating, setGenerating] = useState(false);
-
-  const generate = () => {
-    setGenerating(true);
-    setTimeout(() => { update({ scenes: sampleScenes(), status: "SCRIPT_REVIEW", scriptApproved: false, storyboardApproved: false }); setGenerating(false); }, 1600);
-  };
+  const job = p.jobs?.find((item) => item.stage === "GENERATE_SCRIPT");
+  const generating = job?.status === "QUEUED" || job?.status === "RUNNING" || job?.status === "CANCEL_REQUESTED";
   const addScene = () => {
     const narration = "Tulis narasi di sini.";
     update((x) => ({ scriptApproved: false, scenes: [...x.scenes, { id: newId("scene"), title: `Scene ${x.scenes.length + 1}`, narration, voice: "NONE", shots: [{ id: newId("shot"), cue: "Tulis narasi", background: "village_road_night", camera: "HOLD", characters: [], props: [] }] }] }));
@@ -38,6 +33,7 @@ export default function ScriptPage() {
     return (
       <div role="status" aria-label="Menulis naskah" className="mx-auto grid w-full max-w-3xl gap-8 px-4 py-12 md:px-8">
         <p className="text-lg font-medium">Menulis naskah dari topik</p>
+        {job && <Button variant="outline" type="button" onClick={() => jobAction(job.id, "cancel")} disabled={job.status === "CANCEL_REQUESTED"}>Batalkan</Button>}
         {[0, 1, 2, 3].map((i) => <div key={i} className="grid gap-3"><Skeleton className="h-4 w-24" /><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-2/3" /></div>)}
       </div>
     );
@@ -46,8 +42,9 @@ export default function ScriptPage() {
     return (
       <div className="mx-auto grid w-full max-w-3xl justify-items-start gap-4 px-4 py-20 md:px-8">
         <h1 className="text-3xl font-semibold tracking-tight">Naskah masih kosong</h1>
-        <p className="max-w-[60ch] leading-relaxed text-muted-foreground">Topik: {p.topic}. LLM belum tersambung, jadi tombol di bawah mengisi naskah demo “Penumpang Terakhir” supaya alur berikutnya bisa dicoba.</p>
-        <div className="flex flex-wrap gap-3"><Button className="h-11 px-5" onClick={generate}>Isi naskah contoh</Button><Button variant="outline" className="h-11 px-5" onClick={addScene}>Tulis sendiri</Button></div>
+        <p className="max-w-[60ch] leading-relaxed text-muted-foreground">Topik: {p.topic}</p>
+        {job?.error && <p role="alert" className="text-sm text-destructive">{job.error.message}</p>}
+        <div className="flex flex-wrap gap-3"><Button className="h-11 px-5" disabled={job?.status === "UNKNOWN"} onClick={job?.status === "FAILED_RETRYABLE" ? () => jobAction(job.id, "retry") : generateScript}>{job?.status === "FAILED_RETRYABLE" ? "Ulangi pekerjaan" : "Buat naskah"}</Button><Button variant="outline" className="h-11 px-5" onClick={addScene}>Tulis sendiri</Button></div>
       </div>
     );
 
@@ -103,9 +100,10 @@ export default function ScriptPage() {
           <Switch id="fiksi" checked={p.fiction} onCheckedChange={(fiction) => update({ fiction })} />
         </div>
         <div className="grid gap-2">
-          <Button className="h-11" disabled={empty} onClick={() => { update({ scriptApproved: true }); router.push(`/projects/${p.id}/characters`); }}>{p.scriptApproved ? "Lanjut ke pemeran" : "Setujui naskah"}</Button>
+          <Button className="h-11" disabled={empty} onClick={async () => { if (!p.scriptApproved) update({ scriptApproved: true }); if (await save()) router.push(`/projects/${p.id}/characters`); }}>{p.scriptApproved ? "Lanjut ke pemeran" : "Setujui naskah"}</Button>
           {empty && <p className="text-sm text-destructive">Ada narasi yang masih kosong.</p>}
-          <Button variant="ghost" className="h-10" onClick={generate}>Ganti dengan naskah contoh</Button>
+          {job?.error && <p role="alert" className="text-sm text-destructive">{job.error.message}</p>}
+          <Button variant="ghost" className="h-10" disabled={job?.status === "UNKNOWN"} onClick={generateScript}>Buat naskah baru</Button>
         </div>
       </aside>
     </div>

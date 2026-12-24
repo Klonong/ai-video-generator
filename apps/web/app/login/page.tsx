@@ -6,19 +6,22 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LoopShot } from "@/components/video/story-video";
 import { initialProjects } from "@/lib/mock";
+import { studioApi } from "@/lib/store";
 
 const hero = initialProjects[0];
 
 export default function LoginPage() {
   const router = useRouter();
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [loginError, setLoginError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   return (
     <main className="grid min-h-dvh md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="flex flex-col justify-center px-6 py-12 md:px-16">
         <form
           noValidate
           className="grid w-full max-w-sm gap-5"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const next = {
@@ -26,12 +29,23 @@ export default function LoginPage() {
               password: data.get("password") ? undefined : "Kata sandi belum diisi.",
             };
             setErrors(next);
-            if (!next.email && !next.password) router.push("/dashboard");
+            setLoginError("");
+            if (next.email || next.password || submitting) return;
+            setSubmitting(true);
+            try {
+              await studioApi("/auth/login", { method: "POST", body: { email: String(data.get("email")).trim(), password: String(data.get("password")) } });
+              router.replace("/dashboard");
+              router.refresh();
+            } catch (error) {
+              setLoginError(error instanceof Error ? error.message : "Gagal masuk.");
+            } finally {
+              setSubmitting(false);
+            }
           }}
         >
           <div className="grid gap-2">
             <h1 className="text-3xl font-semibold tracking-tight">Masuk ke studio</h1>
-            <p className="text-muted-foreground">Autentikasi belum dibuat. Untuk sekarang, email dan kata sandi apa pun diterima dan tidak dikirim ke mana pun.</p>
+            <p className="text-muted-foreground">Gunakan akun pemilik studio.</p>
           </div>
           <div className="grid gap-2">
             <Label htmlFor="email">Email</Label>
@@ -43,7 +57,8 @@ export default function LoginPage() {
             <Input id="password" name="password" type="password" autoComplete="current-password" className="h-11" aria-invalid={!!errors.password} aria-describedby="pw-err" />
             <p id="pw-err" role="alert" className="text-sm text-destructive empty:hidden">{errors.password}</p>
           </div>
-          <Button type="submit" className="h-11">Masuk</Button>
+          {loginError && <p role="alert" className="text-sm text-destructive">{loginError}</p>}
+          <Button type="submit" className="h-11" disabled={submitting}>{submitting ? "Memeriksa akun…" : "Masuk"}</Button>
         </form>
       </div>
       <div className="relative hidden overflow-hidden bg-well md:block">

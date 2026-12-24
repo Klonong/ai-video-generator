@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "postinstall": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:owner": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local server/setup-owner.ts",
+    "worker": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local server/worker/index.ts",
     "dev": "next dev -H localhost",
     "build": "next build",
     "start": "next start -H localhost",
@@ -12,6 +16,7 @@
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
+    "@prisma/client": "6.19.3",
     "@remotion/player": "4.0.551",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
@@ -22,10 +27,12 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "4.0.551",
-    "sharp": "^0.35.6",
     "shadcn": "^4.24.1",
+    "sharp": "^0.35.6",
     "sonner": "^2.0.8",
-    "tw-animate-css": "^1.5.0"
+    "tsx": "4.23.16",
+    "tw-animate-css": "^1.5.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "5.3.1",
@@ -37,6 +44,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
+    "prisma": "6.19.3",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

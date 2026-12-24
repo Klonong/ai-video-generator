@@ -1,8 +1,10 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { BooksIcon, FilmSlateIcon, GearSixIcon, SignOutIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
+import { studioApi } from "@/lib/store";
+import { toast } from "sonner";
 
 const NAV = [
   { href: "/dashboard", label: "Proyek", icon: FilmSlateIcon },
@@ -10,8 +12,18 @@ const NAV = [
   { href: "/settings", label: "Pengaturan", icon: GearSixIcon },
 ];
 
-export function TopBar() {
+export function TopBar({ email }: { email: string }) {
   const path = usePathname();
+  const router = useRouter();
+  async function signOut() {
+    try {
+      await studioApi("/auth/logout", { method: "POST" });
+      router.replace("/login");
+      router.refresh();
+    } catch {
+      toast.error("Keluar gagal. Coba lagi.");
+    }
+  }
   return (
     <header className="border-b bg-background">
       <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-1 px-4 md:px-8">
@@ -30,8 +42,8 @@ export function TopBar() {
             );
           })}
         </nav>
-        <span className="ml-auto text-xs text-muted-foreground"><span className="sm:hidden">Data contoh</span><span className="hidden sm:inline">Mode demo: data contoh, belum tersambung ke API</span></span>
-        <Link href="/login" aria-label="Keluar" className="ml-1 grid size-10 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><SignOutIcon className="size-[18px]" /></Link>
+        <span className="ml-auto hidden text-xs text-muted-foreground sm:inline">{email}</span>
+        <button type="button" onClick={signOut} aria-label="Keluar" className="ml-auto grid size-10 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:ml-1"><SignOutIcon className="size-[18px]" /></button>
       </div>
     </header>
   );

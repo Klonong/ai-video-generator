@@ -32,7 +32,7 @@ export function RenderDialog() {
             </li>
           ))}
         </ul>
-        <DialogFooter><Button size="lg" disabled={!ready} onClick={() => { startRender(); setOpen(false); router.push(`/projects/${project.id}/exports`); }}>Mulai render</Button></DialogFooter>
+        <DialogFooter><Button size="lg" disabled={!ready} onClick={async () => { if (await startRender()) { setOpen(false); router.push(`/projects/${project.id}/exports`); } }}>Mulai render</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

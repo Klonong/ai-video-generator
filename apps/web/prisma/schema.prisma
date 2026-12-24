@@ -1,0 +1,315 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum JobType {
+  GENERATE_SCRIPT
+  GENERATE_VOICE
+  RENDER
+  CLEANUP
+}
+
+enum JobState {
+  QUEUED
+  RUNNING
+  CANCEL_REQUESTED
+  CANCELLED
+  SUCCEEDED
+  FAILED_RETRYABLE
+  FAILED_FINAL
+  UNKNOWN
+}
+
+enum AssetKind {
+  VOICE
+  VIDEO
+  THUMBNAIL
+  MUSIC
+  SFX
+}
+
+enum LedgerEvent {
+  RESERVE
+  SETTLE
+  RELEASE
+  ADJUST
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  passwordHash String
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  workspace    Workspace?
+  sessions     Session[]
+}
+
+model Session {
+  tokenHash String   @id
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, expiresAt])
+}
+
+model LoginAttempt {
+  key       String   @id
+  attempts  Int
+  expiresAt DateTime @db.Timestamptz(3)
+}
+
+model Workspace {
+  id        String        @id @default(uuid()) @db.Uuid
+  ownerId   String        @unique @db.Uuid
+  owner     User          @relation(fields: [ownerId], references: [id])
+  name      String
+  dailyBudgetMicrosUsd BigInt?
+  projects  Project[]
+  ledger    UsageLedger[]
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+}
+
+model Project {
+  id                    String             @id @default(uuid()) @db.Uuid
+  workspaceId           String             @db.Uuid
+  workspace             Workspace          @relation(fields: [workspaceId], references: [id])
+  title                 String
+  topic                 String
+  language              String
+  targetSec             Int
+  tone                  String
+  voice                 String
+  fiction               Boolean            @default(true)
+  mode                  String             @default("VECTOR")
+  width                 Int                @default(1080)
+  height                Int                @default(1920)
+  fps                   Int                @default(30)
+  maxCostMicrosUsd      BigInt
+  version               Int                @default(1)
+  scriptVersion         Int                @default(0)
+  scriptApprovedVersion Int?
+  storyboardApproved    Boolean            @default(false)
+  mixJson               Json
+  captionJson           Json?
+  archivedAt            DateTime?          @db.Timestamptz(3)
+  deletedAt             DateTime?          @db.Timestamptz(3)
+  createdAt             DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime           @updatedAt @db.Timestamptz(3)
+  scripts               ScriptRevision[]
+  cast                  CastMember[]
+  scenes                Scene[]
+  assets                Asset[]
+  timelines             TimelineRevision[]
+  runs                  GenerationRun[]
+  jobs                  Job[]
+  ledger                UsageLedger[]
+  renders               Render[]
+
+  @@index([workspaceId, deletedAt, updatedAt])
+}
+
+model ScriptRevision {
+  id             String          @id @default(uuid()) @db.Uuid
+  projectId      String          @db.Uuid
+  project        Project         @relation(fields: [projectId], references: [id])
+  revision       Int
+  text           String
+  structuredJson Json
+  promptVersion  String?
+  approvedAt     DateTime?       @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  scenes         SceneRevision[]
+
+  @@unique([projectId, revision])
+}
+
+model CastMember {
+  id          String  @id @default(uuid()) @db.Uuid
+  projectId   String  @db.Uuid
+  project     Project @relation(fields: [projectId], references: [id])
+  castId      String
+  name        String
+  characterId String
+  variant     String
+  aiJson      Json?
+
+  @@unique([projectId, castId])
+}
+
+model Scene {
+  id         String          @id @default(uuid()) @db.Uuid
+  projectId  String          @db.Uuid
+  project    Project         @relation(fields: [projectId], references: [id])
+  externalId String
+  orderIndex Int
+  archivedAt DateTime?       @db.Timestamptz(3)
+  revisions  SceneRevision[]
+
+  @@unique([projectId, externalId])
+  @@index([projectId, archivedAt, orderIndex])
+}
+
+model SceneRevision {
+  id               String         @id @default(uuid()) @db.Uuid
+  sceneId          String         @db.Uuid
+  scene            Scene          @relation(fields: [sceneId], references: [id])
+  revision         Int
+  scriptRevisionId String         @db.Uuid
+  scriptRevision   ScriptRevision @relation(fields: [scriptRevisionId], references: [id])
+  title            String
+  narration        String
+  specJson         Json
+  catalogVersion   String
+  voiceAssetId     String?        @db.Uuid
+  voiceAsset       Asset?         @relation(fields: [voiceAssetId], references: [id])
+  voiceFingerprint String?
+  captionTracks    CaptionTrack[]
+  jobs             Job[]
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([sceneId, revision])
+}
+
+model Asset {
+  id            String          @id @default(uuid()) @db.Uuid
+  projectId     String          @db.Uuid
+  project       Project         @relation(fields: [projectId], references: [id])
+  kind          AssetKind
+  objectKey     String          @unique
+  mimeType      String
+  bytes         Int
+  state         String          @default("READY")
+  durationMs    Int?
+  provider      String?
+  model         String?
+  metadataJson  Json?
+  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
+  voiceScenes   SceneRevision[]
+  captionTracks CaptionTrack[]
+  videos        Render[]        @relation("RenderVideo")
+  thumbnails    Render[]        @relation("RenderThumbnail")
+
+  @@index([projectId, kind])
+}
+
+model CaptionTrack {
+  id              String        @id @default(uuid()) @db.Uuid
+  sceneRevisionId String        @db.Uuid
+  sceneRevision   SceneRevision @relation(fields: [sceneRevisionId], references: [id])
+  voiceAssetId    String        @db.Uuid
+  voiceAsset      Asset         @relation(fields: [voiceAssetId], references: [id])
+  revision        Int
+  tokensJson      Json
+  styleJson       Json?
+
+  @@unique([sceneRevisionId, revision])
+}
+
+model TimelineRevision {
+  id                 String   @id @default(uuid()) @db.Uuid
+  projectId          String   @db.Uuid
+  project            Project  @relation(fields: [projectId], references: [id])
+  revision           Int
+  projectVersion     Int
+  snapshotJson       Json
+  catalogVersion     String
+  compositionVersion String
+  durationMs         Int
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  renders            Render[]
+
+  @@unique([projectId, revision])
+}
+
+model GenerationRun {
+  id                      String   @id @default(uuid()) @db.Uuid
+  projectId               String   @db.Uuid
+  project                 Project  @relation(fields: [projectId], references: [id])
+  requestKey              String
+  requestHash             String
+  budgetApprovedMicrosUsd BigInt
+  createdAt               DateTime @default(now()) @db.Timestamptz(3)
+  jobs                    Job[]
+
+  @@unique([projectId, requestKey])
+}
+
+model Job {
+  id                String         @id @default(uuid()) @db.Uuid
+  projectId         String         @db.Uuid
+  project           Project        @relation(fields: [projectId], references: [id])
+  runId             String?        @db.Uuid
+  run               GenerationRun? @relation(fields: [runId], references: [id])
+  sceneRevisionId   String?        @db.Uuid
+  sceneRevision     SceneRevision? @relation(fields: [sceneRevisionId], references: [id])
+  type              JobType
+  state             JobState       @default(QUEUED)
+  operationId       String         @unique
+  inputFingerprint  String
+  payloadJson       Json
+  resultJson        Json?
+  provider          String?
+  externalRequestId String?
+  reservationMicros BigInt         @default(0)
+  attempt           Int            @default(0)
+  progress          Int            @default(0)
+  errorCode         String?
+  errorMessage      String?
+  availableAt       DateTime       @default(now()) @db.Timestamptz(3)
+  leaseUntil        DateTime?      @db.Timestamptz(3)
+  leaseToken        String?        @db.Uuid
+  startedAt         DateTime?      @db.Timestamptz(3)
+  submittedAt       DateTime?      @db.Timestamptz(3)
+  finishedAt        DateTime?      @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @db.Timestamptz(3)
+  render            Render?
+
+  @@unique([provider, externalRequestId])
+  @@index([state, type, availableAt])
+  @@index([projectId, state, type])
+  @@index([sceneRevisionId, state])
+}
+
+model UsageLedger {
+  id              String      @id @default(uuid()) @db.Uuid
+  workspaceId     String      @db.Uuid
+  workspace       Workspace   @relation(fields: [workspaceId], references: [id])
+  projectId       String      @db.Uuid
+  project         Project     @relation(fields: [projectId], references: [id])
+  operationId     String
+  event           LedgerEvent
+  amountMicrosUsd BigInt
+  rateVersion     String
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([operationId, event])
+  @@index([workspaceId, createdAt])
+  @@index([projectId, event])
+}
+
+model Render {
+  id                 String           @id @default(uuid()) @db.Uuid
+  projectId          String           @db.Uuid
+  project            Project          @relation(fields: [projectId], references: [id])
+  timelineRevisionId String           @db.Uuid
+  timelineRevision   TimelineRevision @relation(fields: [timelineRevisionId], references: [id])
+  jobId              String           @unique @db.Uuid
+  job                Job              @relation(fields: [jobId], references: [id])
+  revision           Int
+  renderConfigJson   Json
+  outputAssetId      String?          @db.Uuid
+  outputAsset        Asset?           @relation("RenderVideo", fields: [outputAssetId], references: [id])
+  thumbnailAssetId   String?          @db.Uuid
+  thumbnailAsset     Asset?           @relation("RenderThumbnail", fields: [thumbnailAssetId], references: [id])
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([projectId, revision])
+}

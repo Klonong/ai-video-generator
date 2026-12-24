@@ -4,6 +4,9 @@
   "scripts": {
     "postinstall": "npm install --prefix apps/web",
     "dev": "npm run dev --prefix apps/web",
+    "db:migrate": "npm run db:migrate --prefix apps/web",
+    "db:owner": "npm run db:owner --prefix apps/web --",
+    "worker": "npm run worker --prefix apps/web",
     "build": "npm run build --prefix apps/web",
     "start": "npm run start --prefix apps/web",
     "test": "npm test --prefix apps/web"

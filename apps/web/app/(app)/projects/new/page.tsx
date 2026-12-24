@@ -34,9 +34,11 @@ export default function NewProjectPage() {
   const [voice, setVoice] = useState("narrator-id-berat");
   const [cap, setCap] = useState("1.00");
   const [errors, setErrors] = useState<{ title?: string; content?: string; cap?: string }>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   const parsed = scenesFromScript(script);
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const maxUsd = Number(cap);
     const next: typeof errors = {
@@ -46,8 +48,16 @@ export default function NewProjectPage() {
     };
     setErrors(next);
     if (Object.values(next).some(Boolean)) return;
-    const id = create({ title: title.trim(), topic: source === "topic" ? topic.trim() : "Naskah milik sendiri", language, targetSec: target === "30" ? 30 : 60, tone, voice, maxUsd, scenes: source === "script" ? parsed : [] });
-    router.push(`/projects/${id}/script`);
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const id = await create({ title: title.trim(), topic: source === "topic" ? topic.trim() : "Naskah milik sendiri", language, targetSec: target === "30" ? 30 : 60, tone, voice, maxUsd, scenes: source === "script" ? parsed : [] });
+      router.push(`/projects/${id}/script`);
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Proyek gagal disimpan.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -92,7 +102,8 @@ export default function NewProjectPage() {
           <p id="cap-help" className="text-sm text-muted-foreground">Permintaan berbayar ditolak jika melewati batas ini. Mode Vector hanya memakai LLM dan TTS.</p>
           <p id="cap-err" role="alert" className="text-sm text-destructive empty:hidden">{errors.cap}</p>
         </div>
-        <Button type="submit" className="h-11">Buat proyek</Button>
+        {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
+        <Button type="submit" className="h-11" disabled={submitting}>{submitting ? "Menyimpan…" : "Buat proyek"}</Button>
       </div>
     </form>
   );

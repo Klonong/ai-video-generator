@@ -1,135 +1,251 @@
 "use client";
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { notFound, useParams } from "next/navigation";
 import { toast } from "sonner";
 import type { Scene } from "./catalog";
-import { demoCast, demoScenes, initialProjects, newId, RENDER_STAGES, type Project, type Render } from "./mock";
+import type { Project } from "./mock";
 import { buildTimeline, HARD_LIMIT_MS } from "./timeline";
 
-// ponytail: semua data di memori dan hilang saat refresh. Ganti isi provider ini dengan
-// pemanggilan /api/v1 (PRD §9) saat backend siap; komponen halaman tidak perlu berubah.
 type Patch = Partial<Project> | ((p: Project) => Partial<Project>);
+type CreateInput = Pick<Project, "title" | "topic" | "language" | "targetSec" | "tone" | "voice" | "maxUsd" | "scenes">;
 type Store = {
   projects: Project[];
-  create: (p: Pick<Project, "title" | "topic" | "language" | "targetSec" | "tone" | "voice" | "maxUsd" | "scenes">) => string;
-  /** `key` menggabungkan perubahan beruntun (mengetik) menjadi satu langkah undo. */
+  create: (input: CreateInput) => Promise<string>;
   update: (id: string, patch: Patch, key?: string) => void;
   patchSilent: (id: string, patch: Patch) => void;
-  remove: (id: string) => void;
+  remove: (id: string) => Promise<boolean>;
+  flush: (id: string) => Promise<boolean>;
+  reload: () => Promise<void>;
   undo: (id: string) => void;
   canUndo: (id: string) => boolean;
 };
 const Ctx = createContext<Store | null>(null);
+const emptyScenes: Scene[] = [];
+const editable = [
+  "title", "topic", "language", "targetSec", "tone", "voice", "maxUsd", "fiction", "scenes",
+  "cast", "mix", "caption", "archived", "scriptApproved", "storyboardApproved",
+] as const;
 
-const apply = (p: Project, patch: Patch): Project => ({ ...p, ...(typeof patch === "function" ? patch(p) : patch) });
-
-export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [projects, setProjects] = useState(initialProjects);
-  const [history, setHistory] = useState<Record<string, Project[]>>({});
-  const lastKey = useRef<string | undefined>(undefined);
-
-  const patchSilent = useCallback((id: string, patch: Patch) => setProjects((ps) => ps.map((p) => (p.id === id ? apply(p, patch) : p))), []);
-
-  const store = useMemo<Store>(() => ({
-    projects,
-    patchSilent,
-    create: (input) => {
-      const id = newId("proyek");
-      setProjects((ps) => [{
-        ...input, id, status: input.scenes.length ? "SCRIPT_REVIEW" : "DRAFT", fiction: true, updatedAt: new Date().toISOString(),
-        cost: { estimated: 0.15, reserved: 0, actual: null }, cast: demoCast(), scriptApproved: false, storyboardApproved: false,
-        renders: [], mix: initialProjects[0].mix,
-      }, ...ps]);
-      return id;
-    },
-    update: (id, patch, key) => {
-      const current = projects.find((p) => p.id === id);
-      if (!current) return;
-      const full = key && `${id}:${key}`;
-      if (!full || full !== lastKey.current) setHistory((h) => ({ ...h, [id]: [...(h[id] ?? []).slice(-29), current] }));
-      lastKey.current = full;
-      patchSilent(id, (p) => ({ ...(typeof patch === "function" ? patch(p) : patch), updatedAt: new Date().toISOString() }));
-    },
-    remove: (id) => setProjects((ps) => ps.filter((p) => p.id !== id)),
-    undo: (id) => {
-      const prev = history[id]?.at(-1);
-      if (!prev) return;
-      lastKey.current = undefined;
-      setHistory((h) => ({ ...h, [id]: h[id].slice(0, -1) }));
-      // Hanya isi kreatif yang dikembalikan; catatan render dan biaya tidak boleh ikut mundur.
-      patchSilent(id, { title: prev.title, scenes: prev.scenes, cast: prev.cast, mix: prev.mix, caption: prev.caption, fiction: prev.fiction, scriptApproved: prev.scriptApproved, storyboardApproved: prev.storyboardApproved });
-    },
-    canUndo: (id) => !!history[id]?.length,
-  }), [projects, history, patchSilent]);
-
-  return (
-    <Ctx value={store}>
-      {children}
-      <MockRenderWorker projects={projects} patch={patchSilent} />
-    </Ctx>
-  );
+export class StudioApiError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
 }
 
-/** Meniru worker: memajukan tahap render supaya semua status UI bisa dilihat. */
-function MockRenderWorker({ projects, patch }: { projects: Project[]; patch: Store["patchSilent"] }) {
-  const activeIds = projects.filter((p) => p.renders.some((r) => r.state === "QUEUED" || r.state === "RUNNING")).map((p) => p.id).join();
+export async function studioApi<T>(path: string, options: { method?: string; body?: unknown; key?: string } = {}): Promise<T> {
+  const headers = new Headers();
+  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+  if (options.key) headers.set("Idempotency-Key", options.key);
+  const response = await fetch(`/api/v1${path}`, {
+    method: options.method, headers, cache: "no-store",
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  if (response.status === 204) return undefined as T;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/")) window.location.assign("/login");
+    throw new StudioApiError(data.code || "REQUEST_FAILED", data.issues?.[0]?.message || data.message || "Permintaan gagal.");
+  }
+  return data as T;
+}
+
+const errorMessage = (error: unknown) => error instanceof Error ? error.message : "Permintaan gagal.";
+const busy = (state: string) => state === "QUEUED" || state === "RUNNING" || state === "CANCEL_REQUESTED";
+const versions = (projects: Project[]) => new Map(projects.map((project) => [project.id, project.version ?? 1]));
+
+export function StoreProvider({ initial, children }: { initial: Project[]; children: React.ReactNode }) {
+  const [projects, setProjects] = useState(initial);
+  const [history, setHistory] = useState<Record<string, Project[]>>({});
+  const current = useRef(initial);
+  const saved = useRef(versions(initial));
+  const pending = useRef(new Map<string, Partial<Project>>());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const saving = useRef(new Map<string, Promise<boolean>>());
+  const lastKey = useRef<string | undefined>(undefined);
+
+  const replace = useCallback((next: Project[]) => {
+    current.current = next;
+    setProjects(next);
+  }, []);
+
+  const receive = useCallback((project: Project) => {
+    saved.current.set(project.id, project.version ?? 1);
+    const optimistic = { ...project, ...pending.current.get(project.id) };
+    const list = current.current;
+    replace(list.some(({ id }) => id === project.id)
+      ? list.map((item) => item.id === project.id ? optimistic : item)
+      : [optimistic, ...list]);
+  }, [replace]);
+
+  const reload = useCallback(async () => {
+    const { projects: server } = await studioApi<{ projects: Project[] }>("/projects");
+    const next = server.map((project) => {
+      const id = project.id;
+      const local = current.current.find((item) => item.id === id);
+      if (local && (pending.current.has(id) || saving.current.has(id) || (project.version ?? 0) < (saved.current.get(id) ?? 0))) return local;
+      saved.current.set(id, project.version ?? 1);
+      return project;
+    });
+    replace(next);
+  }, [replace]);
+
+  const flush = useCallback(async (id: string) => {
+    clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    const running = saving.current.get(id);
+    if (running) return running;
+    const operation = (async () => {
+      while (pending.current.has(id)) {
+        const patch = pending.current.get(id)!;
+        pending.current.delete(id);
+        try {
+          receive(await studioApi<Project>(`/projects/${id}`, {
+            method: "PATCH",
+            body: { ...patch, caption: "caption" in patch ? patch.caption ?? null : undefined, expectedVersion: saved.current.get(id) },
+          }));
+        } catch (error) {
+          toast.error("Perubahan belum tersimpan", { description: errorMessage(error) });
+          pending.current.delete(id);
+          const server = await studioApi<Project>(`/projects/${id}`).catch(() => null);
+          if (server) receive(server);
+          return false;
+        }
+      }
+      return true;
+    })();
+    saving.current.set(id, operation);
+    try {
+      return await operation;
+    } finally {
+      saving.current.delete(id);
+    }
+  }, [receive]);
+
+  const patchSilent = useCallback((id: string, raw: Patch) => {
+    const project = current.current.find((item) => item.id === id);
+    if (!project) return;
+    const values = typeof raw === "function" ? raw(project) : raw;
+    const patch = Object.fromEntries(editable.filter((key) => key in values).map((key) => [key, values[key]])) as Partial<Project>;
+    if (!Object.keys(patch).length) return;
+    pending.current.set(id, { ...pending.current.get(id), ...patch });
+    replace(current.current.map((item) => item.id === id ? { ...item, ...patch } : item));
+    clearTimeout(timers.current.get(id));
+    timers.current.set(id, setTimeout(() => { void flush(id); }, 280));
+  }, [flush, replace]);
+
+  const store = useMemo<Store>(() => ({
+    projects, flush, reload, patchSilent,
+    create: async (input) => {
+      const project = await studioApi<Project>("/projects", { method: "POST", body: input });
+      receive(project);
+      return project.id;
+    },
+    update: (id, patch, key) => {
+      const project = current.current.find((item) => item.id === id);
+      if (!project) return;
+      const full = key && `${id}:${key}`;
+      if (!full || full !== lastKey.current) setHistory((h) => ({ ...h, [id]: [...(h[id] ?? []).slice(-29), project] }));
+      lastKey.current = full;
+      patchSilent(id, patch);
+    },
+    remove: async (id) => {
+      if (!await flush(id)) return false;
+      try {
+        await studioApi(`/projects/${id}?version=${saved.current.get(id)}`, { method: "DELETE" });
+        replace(current.current.filter((project) => project.id !== id));
+        return true;
+      } catch (error) {
+        toast.error(errorMessage(error));
+        return false;
+      }
+    },
+    undo: (id) => {
+      const previous = history[id]?.at(-1);
+      if (!previous) return;
+      lastKey.current = undefined;
+      setHistory((h) => ({ ...h, [id]: h[id].slice(0, -1) }));
+      patchSilent(id, { title: previous.title, scenes: previous.scenes, cast: previous.cast, mix: previous.mix, caption: previous.caption, fiction: previous.fiction });
+    },
+    canUndo: (id) => !!history[id]?.length,
+  }), [projects, flush, reload, patchSilent, receive, replace, history]);
+
+  const hasJobs = projects.some((project) => project.jobs?.some((job) => busy(job.status)) || project.renders.some((render) => busy(render.state)));
   useEffect(() => {
-    if (!activeIds) return;
-    const timer = setInterval(() => {
-      for (const id of activeIds.split(","))
-        patch(id, (p) => {
-          const renders = p.renders.map((r): Render => {
-            if (r.state === "QUEUED") return { ...r, state: "RUNNING" };
-            if (r.state !== "RUNNING") return r;
-            const stage = r.stage + 1;
-            return stage < RENDER_STAGES.length ? { ...r, stage } : { ...r, stage, state: "SUCCEEDED", sizeMb: Math.round(r.durationMs * 0.0056) / 10 };
-          });
-          const busy = renders.some((r) => r.state === "QUEUED" || r.state === "RUNNING");
-          return { renders, status: busy ? "RENDERING" : "COMPLETED" };
-        });
-    }, 1800);
-    return () => clearInterval(timer);
-  }, [activeIds, patch]);
-  return null;
+    if (!hasJobs) return;
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const poll = async () => {
+      const ok = await reload().then(() => true, () => false);
+      if (!stopped) timer = setTimeout(poll, ok ? 2500 : 6000);
+    };
+    timer = setTimeout(poll, 2000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [hasJobs, reload]);
+
+  return <Ctx value={store}>{children}</Ctx>;
 }
 
 export function useStore() {
-  const s = useContext(Ctx);
-  if (!s) throw new Error("useStore dipakai di luar StoreProvider");
-  return s;
+  const store = useContext(Ctx);
+  if (!store) throw new Error("StoreProvider belum tersedia.");
+  return store;
 }
 
 export function useProject() {
   const { id } = useParams<{ id: string }>();
   const store = useStore();
-  const project = store.projects.find((p) => p.id === id);
+  const project = store.projects.find((item) => item.id === id);
+  const scenes = project?.scenes ?? emptyScenes;
+  const timeline = useMemo(() => buildTimeline(scenes), [scenes]);
   if (!project) notFound();
-  const timeline = useMemo(() => buildTimeline(project.scenes), [project.scenes]);
+  const base = `/projects/${id}`;
   const update = (patch: Patch, key?: string) => store.update(id, patch, key);
   const updateScene = (sceneId: string, patch: Partial<Scene>, key?: string) =>
-    update((p) => ({ scenes: p.scenes.map((s) => (s.id === sceneId ? { ...s, ...patch } : s)) }), key && `${sceneId}:${key}`);
+    update((p) => ({ scenes: p.scenes.map((s) => s.id === sceneId ? { ...s, ...patch } : s) }), key && `${sceneId}:${key}`);
 
-  const setVoice = (ids: string[], voice: Scene["voice"]) =>
-    store.patchSilent(id, (p) => ({ scenes: p.scenes.map((s) => (ids.includes(s.id) && (voice !== "READY" || s.voice === "GENERATING") ? { ...s, voice } : s)) }));
-  const generateVoice = (ids: string[], cost: number) => {
-    setVoice(ids, "GENERATING");
-    store.patchSilent(id, (p) => ({ cost: { ...p.cost, reserved: p.cost.reserved + cost } }));
-    setTimeout(() => {
-      setVoice(ids, "READY");
-      store.patchSilent(id, (p) => ({ cost: { ...p.cost, reserved: Math.max(0, p.cost.reserved - cost), actual: (p.cost.actual ?? 0) + cost }, status: p.status === "ASSET_GENERATION" || p.status === "SCRIPT_REVIEW" ? "EDITING" : p.status }));
-    }, 1800);
+  async function run(path: string, sceneIds?: string[]) {
+    if (!await store.flush(id)) return false;
+    try {
+      const latest = await studioApi<Project>(base);
+      let budgetApprovedMicrosUsd: string | undefined;
+      if (path !== "/renders") {
+        const quote = await studioApi<{ stages: { stage: string; estimatedMicrosUsd: string }[] }>(`${base}/generation/estimate`, { method: "POST", body: { sceneIds } });
+        budgetApprovedMicrosUsd = quote.stages.find(({ stage }) => stage === (sceneIds ? "GENERATE_VOICE" : "GENERATE_SCRIPT"))?.estimatedMicrosUsd;
+        if (budgetApprovedMicrosUsd && Number(budgetApprovedMicrosUsd) > 0 &&
+          !window.confirm(`Cadangkan hingga US$${(Number(budgetApprovedMicrosUsd) / 1_000_000).toFixed(4)} untuk pekerjaan ini?`)) return false;
+      }
+      await studioApi(`${base}${path}`, {
+        method: "POST", key: crypto.randomUUID(),
+        body: { expectedVersion: latest.version, sceneIds, budgetApprovedMicrosUsd },
+      });
+      await store.reload();
+      return true;
+    } catch (error) {
+      toast.error(errorMessage(error));
+      return false;
+    }
+  }
+
+  async function jobAction(jobId: string, action: "retry" | "cancel" | "reconcile", actualMicrosUsd?: string) {
+    try {
+      await studioApi(`/jobs/${jobId}/${action}`, { method: "POST", body: actualMicrosUsd === undefined ? undefined : { actualMicrosUsd } });
+      await store.reload();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
+  return {
+    project, timeline, update, updateScene, save: () => store.flush(id),
+    generateVoice: (ids: string[]) => run("/generation-runs", ids),
+    generateScript: () => run("/script/generate"),
+    startRender: () => run("/renders"),
+    jobAction, patchSilent: (patch: Patch) => store.patchSilent(id, patch),
+    undo: () => store.undo(id), canUndo: store.canUndo(id),
   };
-  const startRender = () =>
-    store.patchSilent(id, (p) => ({
-      status: "RENDERING",
-      renders: [{ id: newId("render"), revision: Math.max(0, ...p.renders.map((r) => r.revision)) + 1, state: "QUEUED", stage: 0, createdAt: new Date().toISOString(), durationMs: timeline.durationMs }, ...p.renders],
-    }));
-  return { project, timeline, update, updateScene, generateVoice, startRender, patchSilent: (x: Patch) => store.patchSilent(id, x), undo: () => store.undo(id), canUndo: store.canUndo(id) };
 }
 
-export const sampleScenes = () => demoScenes("NONE");
-
-/** Syarat render FR-026. Setiap butir yang gagal membawa alasan dan halaman untuk memperbaikinya. */
 export function renderChecks(p: Project, timeline: ReturnType<typeof buildTimeline>) {
   const missing = p.scenes.filter((s) => s.missing).length;
   const voice = p.scenes.filter((s) => s.voice !== "READY").length;
@@ -145,6 +261,5 @@ export function renderChecks(p: Project, timeline: ReturnType<typeof buildTimeli
   ];
 }
 
-export const notWired = (what: string) => toast.info(`${what} belum tersambung`, { description: "Backend belum dibuat. Tampilan ini memakai data contoh." });
 export const usd = (n: number) => `US$${n.toFixed(2).replace(".", ",")}`;
 export const when = (iso: string) => new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(new Date(iso));
