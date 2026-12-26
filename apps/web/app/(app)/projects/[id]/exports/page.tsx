@@ -4,19 +4,18 @@ import { Poster } from "@/components/app/bits";
 import { RenderDialog } from "@/components/app/render-dialog";
 import { Button } from "@/components/ui/button";
 import { RENDER_STAGES, type Render } from "@/lib/mock";
-import { notWired, useProject, when } from "@/lib/store";
+import { useProject, when } from "@/lib/store";
 import { clock } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
-const LABEL: Record<Render["state"], string> = { QUEUED: "Menunggu worker", RUNNING: "Sedang dirender", SUCCEEDED: "Selesai", FAILED_RETRYABLE: "Gagal, bisa diulang", CANCELLED: "Dibatalkan" };
+const LABEL: Record<Render["state"], string> = { QUEUED: "Menunggu worker", RUNNING: "Sedang dirender", SUCCEEDED: "Selesai", FAILED_RETRYABLE: "Gagal, bisa diulang", FAILED_FINAL: "Gagal", CANCEL_REQUESTED: "Sedang dibatalkan", UNKNOWN: "Status tidak diketahui", CANCELLED: "Dibatalkan" };
 
 export default function ExportsPage() {
-  const { project: p, startRender, patchSilent } = useProject();
+  const { project: p, jobAction } = useProject();
   const shot = p.scenes[0]?.shots[0];
-  const current = p.renders.find((r) => r.state === "RUNNING" || r.state === "QUEUED");
+  const current = p.renders.find((r) => r.state === "RUNNING" || r.state === "QUEUED" || r.state === "CANCEL_REQUESTED");
   const past = p.renders.filter((r) => r !== current);
   const slug = p.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const cancel = (id: string) => patchSilent((q) => ({ status: "EDITING", renders: q.renders.map((r) => (r.id === id ? { ...r, state: "CANCELLED" } : r)) }));
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-10 md:px-8">
@@ -26,8 +25,8 @@ export default function ExportsPage() {
           <Poster shot={shot} cast={p.cast} className="max-sm:w-24" />
           <div className="grid content-start gap-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <p role="status" className="text-lg font-medium">Revisi {current.revision}: {current.state === "QUEUED" ? "menunggu worker" : RENDER_STAGES[current.stage]?.toLowerCase()}</p>
-              <Button variant="outline" size="lg" onClick={() => cancel(current.id)}>Batalkan</Button>
+              <p role="status" className="text-lg font-medium">Revisi {current.revision}: {current.state === "RUNNING" ? RENDER_STAGES[current.stage]?.toLowerCase() : LABEL[current.state].toLowerCase()}</p>
+              <Button variant="outline" size="lg" disabled={!current.jobId || current.state === "CANCEL_REQUESTED"} onClick={() => current.jobId && jobAction(current.jobId, "cancel")}>Batalkan</Button>
             </div>
             <ol className="grid gap-2.5">
               {RENDER_STAGES.map((label, i) => {
@@ -35,7 +34,7 @@ export default function ExportsPage() {
                 return <li key={label} className={cn("flex items-center gap-2.5 text-sm text-muted-foreground", (done || active) && "text-foreground")}><span className="grid size-5 place-items-center">{done ? <CheckIcon weight="bold" className="size-4" /> : active ? <CircleNotchIcon className="size-4 animate-spin text-primary" /> : <span className="size-1.5 rounded-full bg-muted-foreground/50" />}</span>{label}</li>;
               })}
             </ol>
-            <p className="text-sm text-muted-foreground">Simulasi. Halaman ini boleh ditinggal selama proses berjalan.</p>
+            <p className="text-sm text-muted-foreground">Halaman ini boleh ditinggal selama proses berjalan.</p>
           </div>
         </section>
       )}
@@ -51,8 +50,8 @@ export default function ExportsPage() {
                 {r.error && <p className="max-w-[60ch] text-sm">{r.error.message} <span className="font-mono text-xs text-muted-foreground">{r.error.code}</span></p>}
               </div>
               <div className="max-sm:col-start-2">
-                {r.state === "SUCCEEDED" && <Button variant="outline" size="lg" onClick={() => notWired("Unduhan MP4")}><DownloadSimpleIcon />Unduh MP4</Button>}
-                {r.state === "FAILED_RETRYABLE" && <Button variant="outline" size="lg" disabled={!!current} onClick={startRender}><ArrowClockwiseIcon />Ulangi render</Button>}
+                {r.downloadUrl && <Button asChild variant="outline" size="lg"><a href={r.downloadUrl} download><DownloadSimpleIcon />Unduh MP4</a></Button>}
+                {r.state === "FAILED_RETRYABLE" && <Button variant="outline" size="lg" disabled={!!current || !r.jobId} onClick={() => r.jobId && jobAction(r.jobId, "retry")}><ArrowClockwiseIcon />Ulangi render</Button>}
               </div>
             </li>
           ))}

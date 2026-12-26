@@ -13,7 +13,7 @@ export function RenderDialog() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const checks = renderChecks(project, timeline);
-  const busy = project.renders.some((r) => r.state === "RUNNING" || r.state === "QUEUED");
+  const busy = project.renders.some((r) => r.state === "RUNNING" || r.state === "QUEUED" || r.state === "CANCEL_REQUESTED");
   const ready = checks.every((c) => c.ok) && !busy;
   return (
     <Dialog open={open} onOpenChange={setOpen}>

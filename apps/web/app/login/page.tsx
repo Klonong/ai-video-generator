@@ -25,7 +25,7 @@ export default function LoginPage() {
             e.preventDefault();
             const data = new FormData(e.currentTarget);
             const next = {
-              email: /^\S+@\S+\.\S+$/.test(String(data.get("email"))) ? undefined : "Tulis alamat email yang lengkap.",
+              email: String(data.get("email")).trim() ? undefined : "Nama pengguna atau email belum diisi.",
               password: data.get("password") ? undefined : "Kata sandi belum diisi.",
             };
             setErrors(next);
@@ -48,8 +48,8 @@ export default function LoginPage() {
             <p className="text-muted-foreground">Gunakan akun pemilik studio.</p>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" name="email" type="email" autoComplete="email" className="h-11" aria-invalid={!!errors.email} aria-describedby="email-err" />
+            <Label htmlFor="email">Nama pengguna atau email</Label>
+            <Input id="email" name="email" type="text" autoCapitalize="none" autoComplete="username" className="h-11" aria-invalid={!!errors.email} aria-describedby="email-err" />
             <p id="email-err" role="alert" className="text-sm text-destructive empty:hidden">{errors.email}</p>
           </div>
           <div className="grid gap-2">

@@ -13,7 +13,7 @@ export function mediaPath(objectKey: string) {
 export async function assetResponse(request: Request, asset: Asset, filename?: string) {
   const file = mediaPath(asset.objectKey);
   const info = await stat(file).catch(() => null);
-  requireCondition(info?.isFile() && info.size === asset.bytes, 404, "ASSET_NOT_FOUND", "Media tidak ditemukan.");
+  requireCondition(info && info.isFile() && info.size === asset.bytes, 404, "ASSET_NOT_FOUND", "Media tidak ditemukan.");
   const headers = new Headers({
     "Content-Type": asset.mimeType,
     "X-Content-Type-Options": "nosniff",

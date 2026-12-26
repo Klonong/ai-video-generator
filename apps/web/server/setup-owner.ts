@@ -4,8 +4,9 @@ import { z } from "zod";
 import { db } from "./db.ts";
 
 async function main() {
-  const email = z.email().parse(process.env.OWNER_EMAIL)?.toLowerCase();
-  const password = z.string().min(12).max(256).parse(process.env.OWNER_PASSWORD);
+  // Kolom email juga menampung nama pengguna
+  const email = z.string().trim().regex(/^\S{3,254}$/).parse(process.env.OWNER_EMAIL).toLowerCase();
+  const password = z.string().min(8).max(256).parse(process.env.OWNER_PASSWORD);
   const existing = await db.user.findUnique({ where: { email } });
   if (existing && !process.argv.includes("--reset-password")) {
     console.log("Akun pemilik sudah tersedia.");
@@ -28,7 +29,7 @@ async function main() {
 
 main().catch((error: unknown) => {
   if (error instanceof z.ZodError) {
-    console.error("Setel OWNER_EMAIL dan OWNER_PASSWORD (minimal 12 karakter) di apps/web/.env.");
+    console.error("Setel OWNER_EMAIL dan OWNER_PASSWORD (minimal 8 karakter) di apps/web/.env.");
   } else {
     console.error("Akun pemilik gagal disiapkan. Periksa koneksi PostgreSQL dan migrasi.");
   }

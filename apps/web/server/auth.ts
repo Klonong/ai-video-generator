@@ -53,7 +53,7 @@ export async function login(email: string, password: string) {
   const [salt, expectedHex] = user?.passwordHash.split(":") ?? ["0".repeat(32), "0".repeat(128)];
   const expected = Buffer.from(expectedHex, "hex");
   const actual = await derivePassword(password, salt, 64) as Buffer;
-  requireCondition(user?.workspace && expected.length === actual.length && timingSafeEqual(expected, actual), 401, "INVALID_CREDENTIALS", "Email atau kata sandi salah.");
+  requireCondition(user?.workspace && expected.length === actual.length && timingSafeEqual(expected, actual), 401, "INVALID_CREDENTIALS", "Nama pengguna atau kata sandi salah.");
   const expiresAt = new Date(Date.now() + sessionAge * 1000);
   const token = randomBytes(32).toString("hex");
   const jar = await cookies();

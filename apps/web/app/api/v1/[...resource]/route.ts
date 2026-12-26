@@ -9,7 +9,7 @@ import { deleteProject, estimate, jobAction, saveSnapshot, startJobs } from "@/s
 import { assetResponse } from "@/server/media";
 import {
   createProject, draftData, loadProject, lockProject, projectInclude, projectScenes, publicJob,
-  publicProject, saveProject, timelineSnapshot, usage,
+  publicProject, saveProject, scriptProvider, timelineSnapshot, usage,
 } from "@/server/projects";
 import {
   castList, createInput, generationInput, identifier, patchInput, sceneDraft, sceneList, uuid, versionInput,
@@ -56,7 +56,7 @@ const idem = (req: Request) => z.string().regex(/^[a-zA-Z0-9_.:-]{8,128}$/).pars
 const versionFromQuery = (req: Request) => z.coerce.number().int().positive().parse(new URL(req.url).searchParams.get("version"));
 
 async function updateProject(workspaceId: string, projectId: string, makePatch: (row: Awaited<ReturnType<typeof loadProject>>) => z.output<typeof patchInput>) {
-  return db.$transaction(async (tx) => {
+  return await db.$transaction(async (tx) => {
     await lockProject(tx, projectId);
     const current = await loadProject(tx, workspaceId, projectId);
     await saveProject(tx, current, makePatch(current));
@@ -78,7 +78,7 @@ async function route(request: Request, { params }: { params: Promise<{ resource:
     }
     if (area === "auth" && size === 2) {
       if (rawId === "login" && method === "POST") {
-        const input = z.object({ email: z.email().max(254), password: z.string().min(1).max(256) }).parse(await body(request));
+        const input = z.object({ email: z.string().trim().min(1).max(254), password: z.string().min(1).max(256) }).parse(await body(request));
         return respond(await login(input.email, input.password));
       }
       if (rawId === "logout" && method === "POST") {
@@ -95,8 +95,8 @@ async function route(request: Request, { params }: { params: Promise<{ resource:
     const workspaceId = user.workspaceId;
     if (area === "catalog" && size === 1 && method === "GET") return respond(catalog);
     if (area === "settings" && size === 1 && method === "GET") return respond({
-      scriptProvider: process.env.OPENAI_API_KEY ? "openai" : "local",
-      scriptModel: process.env.OPENAI_API_KEY ? process.env.OPENAI_SCRIPT_MODEL ?? "gpt-4.1-mini" : null,
+      scriptProvider: scriptProvider(),
+      scriptModel: { local: null, qwen: process.env.QWEN_MODEL || "qwen3.8-flash", openai: process.env.OPENAI_SCRIPT_MODEL || "gpt-4.1-mini" }[scriptProvider()],
       ttsProvider: process.env.TTS_PROVIDER === "windows" ? "windows" : process.env.ELEVENLABS_API_KEY ? "elevenlabs" : null,
       ttsModel: process.env.ELEVENLABS_API_KEY ? process.env.ELEVENLABS_MODEL_ID ?? "eleven_multilingual_v2" : null,
       dailyBudgetMicrosUsd: process.env.DAILY_BUDGET_MICROS_USD ?? "5000000",
@@ -196,7 +196,7 @@ async function route(request: Request, { params }: { params: Promise<{ resource:
       }
       if (part === "timeline" && size === 3 && method === "PUT") {
         const input = versionInput.parse(await body(request));
-        return db.$transaction(async (tx) => {
+        return await db.$transaction(async (tx) => {
           await lockProject(tx, id);
           const row = await loadProject(tx, workspaceId, id);
           requireCondition(row.version === input.expectedVersion, 409, "STALE_REVISION", "Proyek telah berubah.");
@@ -216,12 +216,12 @@ async function route(request: Request, { params }: { params: Promise<{ resource:
         });
         requireCondition(render?.outputAsset, 404, "RENDER_NOT_FOUND", "Dasbor belum memiliki file ekspor tersebut.");
         const name = render.project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "video";
-        return assetResponse(request, render.outputAsset, `${name}-r${render.revision}.mp4`);
+        return await assetResponse(request, render.outputAsset, `${name}-r${render.revision}.mp4`);
       }
       if (part === "assets" && size === 5 && ["GET", "HEAD"].includes(method) && action === "content") {
         const asset = await db.asset.findFirst({ where: { id: uuid.parse(child), projectId: id, project: { workspaceId, deletedAt: null } } });
         requireCondition(asset, 404, "ASSET_NOT_FOUND", "Media tidak ditemukan.");
-        return assetResponse(request, asset);
+        return await assetResponse(request, asset);
       }
       const row = await loadProject(db, workspaceId, id);
       if (part === "generation" && size === 4 && child === "estimate" && method === "POST") {

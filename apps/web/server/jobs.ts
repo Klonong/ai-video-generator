@@ -3,7 +3,7 @@ import { db } from "./db.ts";
 import { requireCondition } from "./errors.ts";
 import {
   activeStates, draftData, fingerprint, json, loadProject, lockProject, projectScenes, publicJob,
-  scriptCost, timelineSnapshot, usage, voiceCost, voiceFingerprint, type LoadedProject, type Tx,
+  scriptCost, scriptProvider, timelineSnapshot, usage, voiceCost, voiceFingerprint, type LoadedProject, type Tx,
 } from "./projects.ts";
 import { validateStoryboard, validateTimeline } from "./validation.ts";
 
@@ -81,7 +81,7 @@ export async function startJobs(workspaceId: string, projectId: string, type: Ac
       const { title, topic, language, targetSec, fiction, tone } = row;
       requireCondition((input.script?.trim().length ?? 0) > 0 || topic.trim().length >= 10, 422, "EMPTY_SCRIPT", "Masukkan topik atau naskah sumber.");
       const payload = { title, topic, language, targetSec, fiction, tone, script: input.script, expectedVersion: row.version };
-      plans.push({ type, payload, fingerprint: fingerprint(payload), cost: scriptCost(true), provider: process.env.OPENAI_API_KEY ? "openai" : "local" });
+      plans.push({ type, payload, fingerprint: fingerprint(payload), cost: scriptCost(true), provider: scriptProvider() });
     }
     if (type === "GENERATE_VOICE") {
       const provider = process.env.TTS_PROVIDER === "windows" ? "windows" : "elevenlabs";

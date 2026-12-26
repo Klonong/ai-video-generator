@@ -45,7 +45,7 @@ Hasilnya di `apps/web/out/`. Spec ditulis manual, belum ada AI naskah. Chromium 
 | Tahap | Teknologi | Yang disiapkan |
 |---|---|---|
 | Render | Remotion, Chromium, FFmpeg | Sudah terpasang lewat npm; periksa syarat lisensi Remotion |
-| Otomasi | Claude API atau OpenAI API | Pilih satu, buat API key, pasang batas biaya di dashboard provider |
+| Otomasi | Qwen atau OpenAI API | `LLM_PROVIDER` memilih salah satu. Qwen punya kuota gratis; nyalakan "Free Quota Only" di dashboard |
 | Otomasi | ElevenLabs | API key dan voice ID narator |
 | Aplikasi | PostgreSQL, Prisma | `DATABASE_URL`, bisa lewat Docker Compose |
 | Aplikasi | Redis, BullMQ | `REDIS_URL`, bisa lewat Docker Compose |

@@ -124,13 +124,30 @@ function localDraft(input: ScriptInput): Draft {
 }
 
 export async function generateScript(input: ScriptInput, onRequestId: (id: string) => Promise<void>, provider: string | null, beforeSubmit: () => Promise<void> = async () => {}) {
-  const key = process.env.OPENAI_API_KEY;
-  const local = provider === "local" || (!provider && !key);
-  if (!local && !key) throw new JobFailure("FAILED_FINAL", "PROVIDER_AUTH", "OPENAI_API_KEY belum dikonfigurasi di worker.");
-  const model = local ? "vector-story-template" : process.env.OPENAI_SCRIPT_MODEL || "gpt-4.1-mini";
+  const local = !provider || provider === "local";
+  const qwen = provider === "qwen";
+  const key = qwen ? process.env.QWEN_API_KEY : process.env.OPENAI_API_KEY;
+  if (!local && !key) throw new JobFailure("FAILED_FINAL", "PROVIDER_AUTH", `${qwen ? "QWEN_API_KEY" : "OPENAI_API_KEY"} belum dikonfigurasi di worker.`);
+  const model = local ? "vector-story-template" : qwen ? process.env.QWEN_MODEL || "qwen3.8-flash" : process.env.OPENAI_SCRIPT_MODEL || "gpt-4.1-mini";
   let output: unknown;
   if (local) {
     output = localDraft(input);
+  } else if (qwen) {
+    const base = (process.env.QWEN_BASE_URL || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1").replace(/\/+$/, "");
+    const response = await requestProvider(`${base}/chat/completions`, { Authorization: `Bearer ${key}` }, {
+      model,
+      max_tokens: 7000,
+      enable_thinking: false,
+      messages: [{ role: "system", content: instructions }, { role: "user", content: JSON.stringify(input) }],
+      response_format: { type: "json_schema", json_schema: { name: "vector_story", strict: true, schema } },
+    }, onRequestId, beforeSubmit) as { choices?: { finish_reason?: string; message?: { content?: string } }[] };
+    const choice = response?.choices?.[0];
+    if (choice?.finish_reason === "content_filter") throw new JobFailure("FAILED_FINAL", "CONTENT_REJECTED", "Provider menolak materi naskah ini.");
+    try {
+      output = choice?.finish_reason === "stop" && choice.message?.content ? JSON.parse(choice.message.content) : undefined;
+    } catch {
+      output = undefined;
+    }
   } else {
     const response = await requestProvider("https://api.openai.com/v1/responses", { Authorization: `Bearer ${key}` }, {
       model,
@@ -160,5 +177,5 @@ export async function generateScript(input: ScriptInput, onRequestId: (id: strin
     shots: scene.shots.map((shot) => ({ ...shot, id: randomUUID() })),
     ...(missingAsset ? { missing: { requested: missingAsset.trim().replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 80) || "missing_asset", suggestion: "old_car" } } : {}),
   }));
-  return { title: parsed.data.title, scenes, cast: parsed.data.cast, provider: local ? "local" : "openai", model, promptVersion, ...(local ? { actualMicros: 0 } : {}) };
+  return { title: parsed.data.title, scenes, cast: parsed.data.cast, provider: local ? "local" : provider, model, promptVersion, ...(local ? { actualMicros: 0 } : {}) };
 }

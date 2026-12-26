@@ -43,6 +43,8 @@ export async function requestProvider(
     throw new JobFailure("UNKNOWN", "PROVIDER_STATUS_UNKNOWN", "Provider melaporkan gangguan setelah pengiriman. Periksa riwayat provider sebelum mengirim ulang.");
   }
   if (!response.ok) {
+    const failure = await response.json().catch(() => null) as { error?: { code?: unknown } } | null;
+    if (String(failure?.error?.code).endsWith("FreeTierOnly")) throw new JobFailure("FAILED_FINAL", "PROVIDER_REJECTED", "Kuota gratis Qwen untuk model ini sudah habis. Ganti QWEN_MODEL atau aktifkan pembayaran di Alibaba.");
     const auth = response.status === 401 || response.status === 403;
     throw new JobFailure("FAILED_FINAL", auth ? "PROVIDER_AUTH" : "PROVIDER_REJECTED", auth ? "Kredensial provider ditolak." : "Permintaan ditolak provider.");
   }

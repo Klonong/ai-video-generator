@@ -76,5 +76,3 @@ export function PaidAction({ children, title, detail, cost, basis = "Estimasi (t
     </AlertDialog>
   );
 }
-// ponytail: tarif contoh per karakter; ganti dengan POST /generation/estimate
-export const voiceCost = (text: string) => Math.max(0.01, text.length * 0.0002);

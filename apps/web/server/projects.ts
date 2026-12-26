@@ -146,14 +146,28 @@ export function publicProject(row: LoadedProject): Project {
 }
 
 function rate(name: string, range: [number, number]) {
-  const value = Number(process.env[name]);
+  const value = Number(process.env[name]?.trim() || NaN);
   requireCondition(Number.isSafeInteger(value) && value >= range[0] && value <= range[1], 503, "PROVIDER_RATE_REQUIRED", `Atur ${name} sebelum memakai provider berbayar.`);
   return BigInt(value);
 }
 
+/** LLM_PROVIDER: mock = template bawaan, qwen, atau openai. Kosong = openai bila kuncinya ada. */
+export function scriptProvider(): "local" | "qwen" | "openai" {
+  const value = process.env.LLM_PROVIDER?.trim().toLowerCase() || (process.env.OPENAI_API_KEY ? "openai" : "mock");
+  if (value === "mock") return "local";
+  requireCondition(value === "qwen" || value === "openai", 503, "LLM_NOT_CONFIGURED", "LLM_PROVIDER harus mock, qwen, atau openai.");
+  requireCondition(process.env[value === "qwen" ? "QWEN_API_KEY" : "OPENAI_API_KEY"], 503, "LLM_NOT_CONFIGURED", `Isi ${value === "qwen" ? "QWEN_API_KEY" : "OPENAI_API_KEY"} di apps/web/.env, lalu jalankan ulang aplikasi dan worker.`);
+  return value;
+}
+
 export function scriptCost(strict = false) {
-  if (!process.env.OPENAI_API_KEY) return 0n;
-  if (strict) return rate("SCRIPT_MAX_MICROS_USD", [1, 50_000_000]);
+  if (strict) {
+    const provider = scriptProvider();
+    if (provider === "local") return 0n;
+    // Qwen boleh 0 karena punya kuota gratis; tetap harus diisi secara sadar
+    return rate("SCRIPT_MAX_MICROS_USD", [provider === "qwen" ? 0 : 1, 50_000_000]);
+  }
+  if (!["qwen", "openai"].includes(process.env.LLM_PROVIDER?.trim().toLowerCase() || (process.env.OPENAI_API_KEY ? "openai" : ""))) return 0n;
   return micros((Number(process.env.SCRIPT_MAX_MICROS_USD) || 0) / 1_000_000);
 }
 

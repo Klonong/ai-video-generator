@@ -137,7 +137,7 @@ async function execute(job: Job, token: string) {
             const payload = scriptPayload.parse(job.payloadJson);
             if (project.version !== payload.expectedVersion) throw new JobFailure("FAILED_FINAL", "STALE_REVISION", "Proyek telah berubah. Buat ulang permintaan naskah.");
             const provider = job.provider ?? "local";
-            if (provider !== "local" && (provider !== "openai" || job.reservationMicros <= BigInt(0))) throw new JobFailure("FAILED_FINAL", "PROVIDER_NOT_APPROVED", "Provider naskah belum disetujui dalam reservasi biaya.");
+            if (provider !== "local" && provider !== "qwen" && (provider !== "openai" || job.reservationMicros <= BigInt(0))) throw new JobFailure("FAILED_FINAL", "PROVIDER_NOT_APPROVED", "Provider naskah belum disetujui dalam reservasi biaya.");
             result = await generateScript(payload, onRequestId, provider, beforeSubmit);
             break;
           }

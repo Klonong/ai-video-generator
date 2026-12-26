@@ -10,7 +10,7 @@ import { VOICES } from "@/lib/mock";
 import { usd, useStore } from "@/lib/store";
 
 const SECRETS = [
-  ["ANTHROPIC_API_KEY atau OPENAI_API_KEY", "Naskah dan scene spec"],
+  ["QWEN_API_KEY atau OPENAI_API_KEY", "Naskah dan scene spec"],
   ["OPENAI_API_KEY", "Gambar karakter di halaman Pemeran"],
   ["ELEVENLABS_API_KEY", "Suara narator dan waktu per kata"],
   ["R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY", "Penyimpanan audio dan MP4"],
@@ -37,7 +37,7 @@ export default function SettingsPage() {
       <h1 className="mb-9 text-3xl font-semibold tracking-tight">Pengaturan</h1>
       <Section title="Provider" note="Pilih adapter yang aktif. Mode mock tidak memanggil layanan berbayar.">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="LLM naskah" value={s.llm} options={{ mock: "Mock", anthropic: "Claude API", openai: "OpenAI API" }} onChange={set("llm")} />
+          <Field label="LLM naskah" value={s.llm} options={{ mock: "Mock", qwen: "Qwen", openai: "OpenAI API" }} onChange={set("llm")} />
           <Field label="Suara (TTS)" value={s.tts} options={{ mock: "Mock", elevenlabs: "ElevenLabs", rtvc: "Kloning lokal, hanya Inggris" }} onChange={set("tts")} />
         </div>
         <Field label="Suara narator bawaan" value={s.voice} options={VOICES} onChange={set("voice")} />

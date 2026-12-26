@@ -3,7 +3,7 @@ import type { PlayerRef } from "@remotion/player";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { DeviceMobileIcon, MicrophoneIcon, PauseIcon, PlayIcon, SkipBackIcon, SkipForwardIcon } from "@phosphor-icons/react";
-import { Field, PaidAction, Poster, VoiceTag, voiceCost } from "@/components/app/bits";
+import { Field, Poster, VoiceTag } from "@/components/app/bits";
 import { ShotInspector } from "@/components/app/shot-inspector";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -42,8 +42,6 @@ export default function EditorPage() {
   const shot = scene?.shots.find((x) => x.id === selected) ?? scene?.shots[0];
   const caption = p.caption ?? defaultCaption;
   const pending = p.scenes.filter((s) => s.voice === "NONE" || s.voice === "STALE");
-  const pendingCost = pending.reduce((n, s) => n + voiceCost(s.narration), 0);
-  const remaining = p.maxUsd - (p.cost.actual ?? 0) - p.cost.reserved;
 
   if (!scene || !shot)
     return <div className="mx-auto grid w-full max-w-3xl justify-items-start gap-4 px-4 py-20 md:px-8"><h1 className="text-3xl font-semibold tracking-tight">Belum ada yang diedit</h1><p className="text-muted-foreground">Editor terbuka setelah naskah punya minimal satu scene dengan shot.</p><Button asChild className="h-11 px-5"><Link href={`/projects/${p.id}/script`}>Buka naskah</Link></Button></div>;
@@ -93,14 +91,9 @@ export default function EditorPage() {
               <Textarea id="narasi" value={scene.narration} onChange={(e) => updateScene(scene.id, { narration: e.target.value, voice: scene.voice === "NONE" ? "NONE" : "STALE" }, "narration")} className="min-h-36 text-base leading-relaxed" />
               <VoiceTag voice={scene.voice} />
             </div>
-            <PaidAction title={`Buat suara scene ${si + 1}`} detail="Hanya audio scene ini yang dibuat ulang. Gambar dan suara scene lain tetap." cost={voiceCost(scene.narration)} remaining={remaining} onConfirm={() => generateVoice([scene.id], voiceCost(scene.narration))}>
-              <Button className="h-10" variant="outline" disabled={scene.voice === "GENERATING" || !scene.narration.trim()}><MicrophoneIcon />{scene.voice === "NONE" ? "Buat suara" : "Buat ulang suara"}</Button>
-            </PaidAction>
-            {pending.length > 0 && (
-              <PaidAction title={`Buat suara untuk ${pending.length} scene`} detail="Scene yang suaranya sudah siap tidak diproses ulang." cost={pendingCost} remaining={remaining} onConfirm={() => generateVoice(pending.map((s) => s.id), pendingCost)}>
-                <Button className="h-10" disabled={pending.some((s) => !s.narration.trim())}>Buat semua yang kurang ({pending.length})</Button>
-              </PaidAction>
-            )}
+            {/* generateVoice meminta estimasi server dan konfirmasi bila berbiaya */}
+            <Button className="h-10" variant="outline" disabled={scene.voice === "GENERATING" || !scene.narration.trim()} onClick={() => generateVoice([scene.id])}><MicrophoneIcon />{scene.voice === "NONE" ? "Buat suara" : "Buat ulang suara"}</Button>
+            {pending.length > 0 && <Button className="h-10" disabled={pending.some((s) => !s.narration.trim())} onClick={() => generateVoice(pending.map((s) => s.id))}>Buat semua yang kurang ({pending.length})</Button>}
           </TabsContent>
           <TabsContent value="caption" className="grid gap-6">
             <Range label="Ukuran" value={caption.size} min={48} max={110} onChange={(size) => setCaption({ size }, "cap-size")} />
